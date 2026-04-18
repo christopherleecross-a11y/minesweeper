@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>High Contrast Minesweeper - Pro</title>
+    <style>
+        :root {
+            --bg: #f0f0f0; --panel: #ffffff; --cell-unopened: #bbbbbb;
+            --cell-opened: #f5f5f5; --text: #000000; --grid-gap: #888888;
+        }
+        [data-theme="dark"] {
+            --bg: #121212; --panel: #1e1e1e; --cell-unopened: #444444;
+            --cell-opened: #121212; --text: #ffffff; --grid-gap: #000000;
+        }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); display: flex; flex-direction: column; align-items: center; padding: 20px; color: var(--text); transition: background 0.3s; }
+        .game-container { background: var(--panel); padding: 25px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); max-width: 95vw; overflow-x: auto; }
+        .header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 20px; gap: 20px; }
+        .stat-group { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        .stat-label { font-size: 0.7rem; font-weight: bold; letter-spacing: 1px; opacity: 0.8; }
+        .stats-box { background: #333; color: #00ff00; padding: 10px 15px; border-radius: 5px; font-family: 'Courier New', monospace; font-size: 1.5rem; border: 2px solid #555; min-width: 60px; text-align: center; line-height: 1; }
+        #grid { display: grid; gap: 2px; background: var(--grid-gap); padding: 2px; border: 4px solid #555; margin: 0 auto; transform-origin: top center; }
+        .cell { width: 30px; height: 30px; background: var(--cell-unopened); border-top: 3px solid #eeeeee; border-left: 3px solid #eeeeee; border-right: 3px solid #555555; border-bottom: 3px solid #555555; display: flex; align-items: center; justify-content: center; font-weight: 900; cursor: pointer; font-size: 18px; box-sizing: border-box; user-select: none; }
+        .cell.revealed { background: var(--cell-opened); border: 1px solid #cccccc; cursor: default; }
+        .cell.mine { background: #ff0000 !important; border: 1px solid #000; }
+        .cell.flagged::before { content: '🚩'; font-size: 14px; }
+        .controls { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        button { padding: 8px 12px; border: 2px solid #555; border-radius: 5px; cursor: pointer; font-weight: bold; background: #ddd; color: #000; }
+        .leaderboard { margin-top: 20px; padding: 15px; border-top: 2px solid #555; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 0.85rem; }
+        .leaderboard-col { text-align: center; }
+        .leaderboard-title { font-weight: bold; text-decoration: underline; margin-bottom: 5px; display: block; }
+        .n1 { color: blue; } .n2 { color: green; } .n3 { color: red; } .n4 { color: darkblue; } .n5 { color: darkred; }
+        #shareBtn { background: #4caf50; color: white; display: none; margin: 10px auto; }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div class="header">
+            <button onclick="toggleTheme()">🌓 Theme</button>
+            <div class="stat-group"><span class="stat-label">MINES</span><div class="stats-box" id="mineCount">010</div></div>
+            <div class="stat-group"><span class="stat-label">TIME</span><div class="stats-box" id="timer">000</div></div>
+            <button onclick="toggleZoom()">🔍 Zoom</button>
+        </div>
+
+        <div id="grid"></div>
+
+        <div class="controls">
+            <button onclick="setDifficulty(9, 9, 10, 'Easy')">Easy</button>
+            <button onclick="setDifficulty(16, 16, 40, 'Medium')">Medium</button>
+            <button onclick="setDifficulty(30, 16, 99, 'Expert')">Expert</button>
+            <button onclick="setCustom()">Custom</button>
+            <button onclick="initGame()" style="background: #ffcc00;">Restart</button>
+        </div>
+
+        <div id="status" style="text-align: center; margin-top: 15px; font-weight: bold; font-size: 1.4rem; min-height: 35px;"></div>
+        <button id="shareBtn" onclick="shareResult()">📋 Copy Results</button>
+       
+        <div class="leaderboard" id="leaderboard">
+            <div class="leaderboard-col"><span class="leaderboard-title">Easy</span><div id="best-Easy">--</div></div>
+            <div class="leaderboard-col"><span class="leaderboard-title">Medium</span><div id="best-Medium">--</div></div>
+            <div class="leaderboard-col"><span class="leaderboard-title">Expert</span><div id="best-Expert">--</div></div>
+        </div>
+        <div style="text-align: center; margin-top: 10px;"><button onclick="clearRecords()" style="font-size: 0.7rem; padding: 2px 5px;">Reset Hall of Fame</button></div>
+    </div>
+
+    <script>
+        let gridWidth = 9, gridHeight = 9, bombAmount = 10, currentDifficulty = 'Easy';
+        let squares = [], isGameOver = false, timerInterval, seconds = 0, gameStarted = false, isZoomed = false;
+
+        function toggleTheme() { document.body.dataset.theme = document.body.dataset.theme === "dark" ? "light" : "dark"; }
+        function toggleZoom() { isZoomed = !isZoomed; document.getElementById('grid').style.transform = isZoomed ? 'scale(1.2)' : 'scale(1)'; }
+        function setDifficulty(w, h, m, label) { gridWidth = w; gridHeight = h; bombAmount = m; currentDifficulty = label; initGame(); }
+        function setCustom() {
+            const w = parseInt(prompt("Width:", gridWidth)), h = parseInt(prompt("Height:", gridHeight)), m = parseInt(prompt("Mines:", bombAmount));
+            if (w > 0 && h > 0 && m < (w * h)) { gridWidth = Math.min(w, 50); gridHeight = Math.min(h, 50); bombAmount = m; currentDifficulty = 'Custom'; initGame(); }
+        }
+
+        function initGame() {
+            clearInterval(timerInterval); seconds = 0; gameStarted = false; isGameOver = false;
+            document.getElementById('timer').innerText = "000"; document.getElementById('mineCount').innerText = bombAmount.toString().padStart(3, '0');
+            document.getElementById('status').innerText = ""; document.getElementById('shareBtn').style.display = 'none';
+            updateLeaderboardDisplay();
+            const grid = document.getElementById('grid'); grid.innerHTML = ''; grid.style.gridTemplateColumns = `repeat(${gridWidth}, 30px)`;
+            squares = [];
+            for (let i = 0; i < gridWidth * gridHeight; i++) {
+                const cell = document.createElement('div'); cell.classList.add('cell'); cell.id = i;
+                cell.onmousedown = (e) => { if (e.button === 2) { e.preventDefault(); addFlag(cell); } };
+                cell.onclick = () => { if (cell.classList.contains('revealed')) chord(cell); else if (!cell.classList.contains('flagged')) handleFirstClick(i); };
+                cell.oncontextmenu = (e) => e.preventDefault();
+                grid.appendChild(cell); squares.push(cell);
+            }
+        }
+
+        function handleFirstClick(id) {
+            if (gameStarted || isGameOver) { click(squares[id]); return; }
+            gameStarted = true; startTimer();
+            const safe = [id, ...getNeighbors(id)];
+            const cellIds = [...Array(gridWidth * gridHeight).keys()].filter(i => !safe.includes(i));
+            const mineLocations = cellIds.sort(() => Math.random() - 0.5).slice(0, bombAmount);
+            squares.forEach((s, i) => { s.dataset.type = mineLocations.includes(i) ? 'bomb' : 'valid'; });
+            squares.forEach((s, i) => {
+                if (s.dataset.type === 'valid') {
+                    let total = 0; getNeighbors(i).forEach(idx => { if (squares[idx].dataset.type === 'bomb') total++; });
+                    s.setAttribute('data-count', total);
+                }
+            });
+            click(squares[id]);
+        }
+
+        function startTimer() { timerInterval = setInterval(() => { seconds = Math.min(seconds + 1, 999); document.getElementById('timer').innerText = seconds.toString().padStart(3, '0'); }, 1000); }
+        function getNeighbors(id) {
+            const n = [], r = Math.floor(id / gridWidth), c = id % gridWidth;
+            for (let dr = -1; dr <= 1; dr++) { for (let dc = -1; dc <= 1; dc++) {
+                const nr = r + dr, nc = c + dc;
+                if (nr >= 0 && nr < gridHeight && nc >= 0 && nc < gridWidth && !(dr === 0 && dc === 0)) n.push(nr * gridWidth + nc);
+            } } return n;
+        }
+
+        function addFlag(square) {
+            if (isGameOver || square.classList.contains('revealed')) return;
+            square.classList.toggle('flagged');
+            document.getElementById('mineCount').innerText = Math.max(0, bombAmount - document.querySelectorAll('.flagged').length).toString().padStart(3, '0');
+        }
+
+        function click(square) {
+            if (isGameOver || square.classList.contains('revealed') || square.classList.contains('flagged')) return;
+            if (square.dataset.type === 'bomb') return gameOver();
+            square.classList.add('revealed');
+            let total = square.getAttribute('data-count');
+            if (total != 0) { square.innerHTML = total; square.classList.add('n' + total); }
+            else { getNeighbors(parseInt(square.id)).forEach(idx => click(squares[idx])); }
+            checkWin();
+        }
+
+        function chord(square) {
+            const neighbors = getNeighbors(parseInt(square.id));
+            const flags = neighbors.filter(idx => squares[idx].classList.contains('flagged')).length;
+            if (flags === parseInt(square.getAttribute('data-count'))) {
+                neighbors.forEach(idx => { if (!squares[idx].classList.contains('revealed') && !squares[idx].classList.contains('flagged')) click(squares[idx]); });
+            }
+        }
+
+        function gameOver() { isGameOver = true; clearInterval(timerInterval); document.getElementById('status').innerText = "💥 GAME OVER"; squares.forEach(s => { if (s.dataset.type === 'bomb') { s.innerHTML = '💣'; s.classList.add('mine'); } }); }
+
+        function checkWin() {
+            const rev = squares.filter(s => s.classList.contains('revealed')).length;
+            if (rev === (gridWidth * gridHeight) - bombAmount) {
+                isGameOver = true; clearInterval(timerInterval);
+                document.getElementById('status').innerText = "🏆 YOU WIN!";
+                document.getElementById('shareBtn').style.display = 'block';
+                if (currentDifficulty !== 'Custom') saveRecord();
+            }
+        }
+
+        function saveRecord() {
+            const key = `ms_hall_${currentDifficulty}`;
+            const existing = JSON.parse(localStorage.getItem(key)) || { time: 999, name: '' };
+            if (seconds < existing.time) {
+                const name = prompt(`NEW RECORD! ${seconds}s. Enter your name:`) || 'Anonymous';
+                localStorage.setItem(key, JSON.stringify({ time: seconds, name: name }));
+                updateLeaderboardDisplay();
+            }
+        }
+
+        function shareResult() {
+            const data = JSON.parse(localStorage.getItem(`ms_hall_${currentDifficulty}`)) || { name: 'Player' };
+            const text = `🚩 Minesweeper [${currentDifficulty}] - ${seconds}s (${data.name})`;
+            navigator.clipboard.writeText(text).then(() => alert("Results copied to clipboard!"));
+        }
+
+        function updateLeaderboardDisplay() { ['Easy', 'Medium', 'Expert'].forEach(diff => { const data = JSON.parse(localStorage.getItem(`ms_hall_${diff}`)); document.getElementById(`best-${diff}`).innerText = data ? `${data.name}: ${data.time}s` : '--'; }); }
+        function clearRecords() { if(confirm("Wipe the Hall of Fame?")) { localStorage.removeItem('ms_hall_Easy'); localStorage.removeItem('ms_hall_Medium'); localStorage.removeItem('ms_hall_Expert'); updateLeaderboardDisplay(); } }
+        initGame();
+    </script>
+</body>
+</html>
